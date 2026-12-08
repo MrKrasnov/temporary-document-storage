@@ -26,6 +26,6 @@ RabbitMQ management: http://localhost:15672 (user `sail`, password `password`)
 
 `DOCUMENT_NOTIFICATION_EMAIL` is the address that receives a RabbitMQ notice when a file is deleted. When it is empty, the notice uses `MAIL_FROM_ADDRESS`.
 
-`DOCUMENT_RETENTION_HOURS` sets how long each file is kept, in hours. `0.5` means 30 minutes. The scheduler container deletes expired files every minute and publishes the deletion notice to RabbitMQ. Restart that container after changing the value so the running process picks it up.
+`DOCUMENT_RETENTION_HOURS` sets how long each file is kept, in hours. `0.5` means 30 minutes. The scheduler container deletes expired files every minute. A deletion removes the stored file and the database row together, then publishes the RabbitMQ notice. If the broker rejects the notice, a later scheduler run publishes it.
 
 Stop the stack: `./vendor/bin/sail down`

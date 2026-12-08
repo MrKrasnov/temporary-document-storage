@@ -2,11 +2,15 @@
 
 namespace Tests\Feature\Http\Controllers;
 
+use App\Actions\DeleteDocument;
 use App\Models\Document;
+use App\Models\DocumentDeletionNotice;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Mockery;
+use RuntimeException;
 use Tests\TestCase;
 use ZipArchive;
 
@@ -321,7 +325,10 @@ class DocumentControllerTest extends TestCase
         $this->travelTo('2026-12-08 20:41:00');
         Storage::fake(Document::STORAGE_DISK);
         Queue::fake();
-        config(['documents.notification_email' => 'notify@example.com']);
+        config([
+            'documents.notification_email' => 'notify@example.com',
+            'documents.retention_hours' => 24,
+        ]);
 
         Storage::disk(Document::STORAGE_DISK)->put('documents/notes.pdf', 'pdf');
         Storage::disk(Document::STORAGE_DISK)->put('documents/keep.docx', 'docx');
@@ -354,6 +361,14 @@ class DocumentControllerTest extends TestCase
         $this->assertSame('manual', $message['reason']);
         $this->assertSame('2026-12-08T20:41:00.000000Z', $message['deleted_at']);
 
+        $notice = DocumentDeletionNotice::query()->where('document_id', $document->id)->first();
+
+        $this->assertNotNull($notice);
+        $this->assertNotNull($notice->published_at);
+
+        $this->artisan('documents:delete-expired')->assertSuccessful();
+        $this->assertCount(1, Queue::pushedRaw());
+
         $this->get(route('documents.index'))
             ->assertOk()
             ->assertDontSee('notes.pdf')
@@ -378,6 +393,7 @@ class DocumentControllerTest extends TestCase
         $this->assertModelExists($kept);
         Storage::disk(Document::STORAGE_DISK)->assertExists($kept->path);
         $this->assertCount(0, Queue::pushedRaw());
+        $this->assertDatabaseCount('document_deletion_notices', 0);
     }
 
     public function test_keeps_the_document_when_the_notification_address_is_missing(): void
@@ -398,6 +414,110 @@ class DocumentControllerTest extends TestCase
         $this->assertModelExists($document);
         Storage::disk(Document::STORAGE_DISK)->assertExists($document->path);
         $this->assertCount(0, Queue::pushedRaw());
+        $this->assertDatabaseCount('document_deletion_notices', 0);
+    }
+
+    public function test_deletes_the_document_when_the_file_is_already_gone(): void
+    {
+        $this->travelTo('2026-12-08 20:41:00');
+        Storage::fake(Document::STORAGE_DISK);
+        Queue::fake();
+        config(['documents.notification_email' => 'notify@example.com']);
+
+        $document = Document::factory()->create([
+            'original_name' => 'notes.pdf',
+            'path' => 'documents/notes.pdf',
+        ]);
+
+        $response = $this->delete(route('documents.destroy', $document));
+
+        $response->assertRedirect(route('documents.index'));
+        $this->assertModelMissing($document);
+
+        $message = $this->publishedDeletion();
+
+        $this->assertSame('The file "notes.pdf" stored at documents/notes.pdf was deleted manually.', $message['text']);
+        $this->assertSame('2026-12-08T20:41:00.000000Z', $message['deleted_at']);
+        $this->assertNotNull(DocumentDeletionNotice::query()->where('document_id', $document->id)->first()?->published_at);
+    }
+
+    public function test_keeps_the_document_when_the_file_cannot_be_deleted(): void
+    {
+        Storage::fake(Document::STORAGE_DISK);
+        Queue::fake();
+        config(['documents.notification_email' => 'notify@example.com']);
+
+        $document = Document::factory()->create([
+            'original_name' => 'notes.pdf',
+            'path' => 'documents/notes.pdf',
+        ]);
+        Storage::disk(Document::STORAGE_DISK)->put($document->path, 'pdf');
+
+        $disk = Mockery::mock(Storage::disk(Document::STORAGE_DISK))->makePartial();
+        $disk->shouldReceive('delete')->once()->andReturn(false);
+        $disk->shouldReceive('exists')->andReturn(true);
+        Storage::set(Document::STORAGE_DISK, $disk);
+
+        $response = $this->delete(route('documents.destroy', $document));
+
+        $response->assertInternalServerError();
+        $this->assertModelExists($document);
+        $this->assertCount(0, Queue::pushedRaw());
+        $this->assertDatabaseCount('document_deletion_notices', 0);
+    }
+
+    public function test_keeps_an_unpublished_notice_when_the_broker_rejects_the_message(): void
+    {
+        $this->travelTo('2026-12-08 20:41:00');
+        Storage::fake(Document::STORAGE_DISK);
+        config(['documents.notification_email' => 'notify@example.com']);
+
+        Storage::disk(Document::STORAGE_DISK)->put('documents/notes.pdf', 'pdf');
+
+        $document = Document::factory()->create([
+            'original_name' => 'notes.pdf',
+            'path' => 'documents/notes.pdf',
+        ]);
+
+        $connection = Mockery::mock();
+        $connection->shouldReceive('pushRaw')
+            ->once()
+            ->andThrow(new RuntimeException('The broker rejected the message.'));
+        Queue::shouldReceive('connection')->once()->andReturn($connection);
+
+        $response = $this->delete(route('documents.destroy', $document));
+
+        $response->assertRedirect(route('documents.index'));
+        $this->assertModelMissing($document);
+        Storage::disk(Document::STORAGE_DISK)->assertMissing('documents/notes.pdf');
+
+        $notice = DocumentDeletionNotice::query()->where('document_id', $document->id)->first();
+
+        $this->assertNotNull($notice);
+        $this->assertNull($notice->published_at);
+        $this->assertSame('The file "notes.pdf" stored at documents/notes.pdf was deleted manually.', $notice->payload['text']);
+        $this->assertSame('2026-12-08T20:41:00.000000Z', $notice->payload['deleted_at']);
+    }
+
+    public function test_does_not_publish_when_the_document_row_is_already_gone(): void
+    {
+        Storage::fake(Document::STORAGE_DISK);
+        Queue::fake();
+        config(['documents.notification_email' => 'notify@example.com']);
+
+        Storage::disk(Document::STORAGE_DISK)->put('documents/notes.pdf', 'pdf');
+
+        $document = Document::factory()->create([
+            'original_name' => 'notes.pdf',
+            'path' => 'documents/notes.pdf',
+        ]);
+        Document::query()->whereKey($document->getKey())->delete();
+
+        $this->app->make(DeleteDocument::class)->handle($document, 'manual');
+
+        Storage::disk(Document::STORAGE_DISK)->assertExists('documents/notes.pdf');
+        $this->assertCount(0, Queue::pushedRaw());
+        $this->assertDatabaseCount('document_deletion_notices', 0);
     }
 
     /**
