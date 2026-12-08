@@ -5,6 +5,7 @@ namespace Tests\Feature\Http\Controllers;
 use App\Models\Document;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 use ZipArchive;
@@ -46,10 +47,12 @@ class DocumentControllerTest extends TestCase
         $response->assertSeeInOrder([
             'newer.docx',
             'documents/newer.docx',
+            '1 day',
             '2 KB',
             '2026-12-08 15:30',
             'older.pdf',
             'documents/older.pdf',
+            '22 hours and 30 minutes',
             '1 KB',
             '2026-12-08 14:00',
         ]);
@@ -57,6 +60,25 @@ class DocumentControllerTest extends TestCase
         $response->assertSee('<code class="text-body">documents/older.pdf</code>', false);
         $response->assertDontSee('href="documents/', false);
         $response->assertDontSee('No files have been uploaded yet.');
+    }
+
+    public function test_shows_expired_when_a_file_has_no_storage_time_left(): void
+    {
+        $this->travelTo('2026-12-08 15:30:00');
+
+        Document::factory()->create([
+            'original_name' => 'stale.pdf',
+            'path' => 'documents/stale.pdf',
+            'created_at' => '2026-12-07 15:30:00',
+        ]);
+
+        $response = $this->get(route('documents.index'));
+
+        $response->assertOk();
+        $response->assertSeeInOrder([
+            'documents/stale.pdf',
+            'Expired',
+        ]);
     }
 
     public function test_escapes_file_names_in_the_list(): void
@@ -238,6 +260,123 @@ class DocumentControllerTest extends TestCase
         ]);
         $this->assertDatabaseCount('documents', 0);
         $this->assertSame([], Storage::disk(Document::STORAGE_DISK)->allFiles());
+    }
+
+    public function test_shows_a_delete_button_for_each_uploaded_file(): void
+    {
+        $document = Document::factory()->create([
+            'original_name' => 'notes.pdf',
+            'path' => 'documents/notes.pdf',
+        ]);
+
+        $response = $this->get(route('documents.index'));
+
+        $response->assertOk();
+        $response->assertSee('action="'.route('documents.destroy', $document).'"', false);
+        $response->assertSee('name="_method" value="DELETE"', false);
+        $response->assertSee('aria-label="Delete notes.pdf"', false);
+        $response->assertSee('>-</button>', false);
+    }
+
+    public function test_deletes_the_file_and_publishes_a_notification(): void
+    {
+        $this->travelTo('2026-12-08 20:41:00');
+        Storage::fake(Document::STORAGE_DISK);
+        Queue::fake();
+        config(['documents.notification_email' => 'notify@example.com']);
+
+        Storage::disk(Document::STORAGE_DISK)->put('documents/notes.pdf', 'pdf');
+        Storage::disk(Document::STORAGE_DISK)->put('documents/keep.docx', 'docx');
+
+        $document = Document::factory()->create([
+            'original_name' => 'notes.pdf',
+            'path' => 'documents/notes.pdf',
+        ]);
+        $kept = Document::factory()->docx()->create([
+            'original_name' => 'keep.docx',
+            'path' => 'documents/keep.docx',
+        ]);
+
+        $response = $this->delete(route('documents.destroy', $document));
+
+        $response->assertRedirect(route('documents.index'));
+        $this->assertModelMissing($document);
+        $this->assertModelExists($kept);
+        Storage::disk(Document::STORAGE_DISK)->assertMissing('documents/notes.pdf');
+        Storage::disk(Document::STORAGE_DISK)->assertExists('documents/keep.docx');
+
+        $message = $this->publishedDeletion();
+
+        $this->assertSame('notify@example.com', $message['to']);
+        $this->assertSame('A document was deleted', $message['subject']);
+        $this->assertSame('The file "notes.pdf" stored at documents/notes.pdf was deleted manually.', $message['text']);
+        $this->assertSame($document->id, $message['document_id']);
+        $this->assertSame('notes.pdf', $message['original_name']);
+        $this->assertSame('documents/notes.pdf', $message['path']);
+        $this->assertSame('manual', $message['reason']);
+        $this->assertSame('2026-12-08T20:41:00.000000Z', $message['deleted_at']);
+
+        $this->get(route('documents.index'))
+            ->assertOk()
+            ->assertDontSee('notes.pdf')
+            ->assertSee('keep.docx');
+    }
+
+    public function test_returns_404_when_deleting_a_missing_document(): void
+    {
+        Storage::fake(Document::STORAGE_DISK);
+        Queue::fake();
+        config(['documents.notification_email' => 'notify@example.com']);
+
+        $kept = Document::factory()->create([
+            'original_name' => 'keep.pdf',
+            'path' => 'documents/keep.pdf',
+        ]);
+        Storage::disk(Document::STORAGE_DISK)->put($kept->path, 'pdf');
+
+        $response = $this->delete(route('documents.destroy', ['document' => 999999]));
+
+        $response->assertNotFound();
+        $this->assertModelExists($kept);
+        Storage::disk(Document::STORAGE_DISK)->assertExists($kept->path);
+        $this->assertCount(0, Queue::pushedRaw());
+    }
+
+    public function test_keeps_the_document_when_the_notification_address_is_missing(): void
+    {
+        Storage::fake(Document::STORAGE_DISK);
+        Queue::fake();
+        config(['documents.notification_email' => null]);
+
+        $document = Document::factory()->create([
+            'original_name' => 'notes.pdf',
+            'path' => 'documents/notes.pdf',
+        ]);
+        Storage::disk(Document::STORAGE_DISK)->put($document->path, 'pdf');
+
+        $response = $this->delete(route('documents.destroy', $document));
+
+        $response->assertInternalServerError();
+        $this->assertModelExists($document);
+        Storage::disk(Document::STORAGE_DISK)->assertExists($document->path);
+        $this->assertCount(0, Queue::pushedRaw());
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function publishedDeletion(): array
+    {
+        $pushes = Queue::pushedRaw();
+
+        $this->assertCount(1, $pushes);
+        $this->assertSame('document-deleted', $pushes->first()['queue']);
+
+        $message = json_decode($pushes->first()['payload'], true);
+
+        $this->assertIsArray($message);
+
+        return $message;
     }
 
     private function upload(string $name, string $contents): UploadedFile

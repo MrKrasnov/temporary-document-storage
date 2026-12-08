@@ -23,8 +23,10 @@
                     <tr>
                         <th scope="col">Name</th>
                         <th scope="col">Path</th>
+                        <th scope="col">Time left</th>
                         <th scope="col">Size</th>
                         <th scope="col">Uploaded</th>
+                        <th scope="col"><span class="visually-hidden">Delete</span></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -32,8 +34,16 @@
                         <tr>
                             <td>{{ $document->original_name }}</td>
                             <td><code class="text-body">{{ $document->path }}</code></td>
+                            <td>{{ $document->timeRemaining() }}</td>
                             <td>{{ $document->formattedSize() }}</td>
                             <td>{{ $document->created_at->format('Y-m-d H:i') }}</td>
+                            <td class="text-end">
+                                <form method="POST" action="{{ route('documents.destroy', $document) }}">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="btn btn-outline-danger lh-1 px-3" aria-label="Delete {{ $document->original_name }}">-</button>
+                                </form>
+                            </td>
                         </tr>
                     @endforeach
                 </tbody>

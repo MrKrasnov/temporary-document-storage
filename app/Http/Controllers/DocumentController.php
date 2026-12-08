@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\DeleteDocument;
 use App\Actions\StoreDocument;
 use App\Http\Requests\StoreDocumentRequest;
 use App\Http\Resources\DocumentResource;
 use App\Models\Document;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 
 class DocumentController extends Controller
 {
@@ -30,5 +32,12 @@ class DocumentController extends Controller
         return (new DocumentResource($document))
             ->response()
             ->setStatusCode(201);
+    }
+
+    public function destroy(Document $document, DeleteDocument $delete): RedirectResponse
+    {
+        $delete->handle($document);
+
+        return redirect()->route('documents.index');
     }
 }
