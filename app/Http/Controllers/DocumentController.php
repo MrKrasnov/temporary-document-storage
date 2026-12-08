@@ -2,8 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\StoreDocument;
+use App\Http\Requests\StoreDocumentRequest;
+use App\Http\Resources\DocumentResource;
 use App\Models\Document;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
 
 class DocumentController extends Controller
 {
@@ -17,5 +21,14 @@ class DocumentController extends Controller
         return view('documents.index', [
             'documents' => $documents,
         ]);
+    }
+
+    public function store(StoreDocumentRequest $request, StoreDocument $store): JsonResponse
+    {
+        $document = $store->handle($request->file('file'));
+
+        return (new DocumentResource($document))
+            ->response()
+            ->setStatusCode(201);
     }
 }

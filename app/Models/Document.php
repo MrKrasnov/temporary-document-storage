@@ -11,6 +11,11 @@ use Illuminate\Support\Number;
 #[Fillable(['original_name', 'path', 'mime_type', 'size'])]
 class Document extends Model
 {
+    /**
+     * Private disk that holds the file referenced by path.
+     */
+    public const STORAGE_DISK = 'local';
+
     /** @use HasFactory<DocumentFactory> */
     use HasFactory;
 
