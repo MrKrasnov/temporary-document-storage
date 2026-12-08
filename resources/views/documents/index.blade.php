@@ -12,7 +12,7 @@
         </div>
     @else
         <div class="table-responsive">
-            <table class="table table-striped align-middle">
+            <table class="table table-striped align-middle text-nowrap">
                 <thead>
                     <tr>
                         <th scope="col">Name</th>
@@ -25,7 +25,7 @@
                     @foreach ($documents as $document)
                         <tr>
                             <td>{{ $document->original_name }}</td>
-                            <td><code>{{ $document->path }}</code></td>
+                            <td><code class="text-body">{{ $document->path }}</code></td>
                             <td>{{ $document->formattedSize() }}</td>
                             <td>{{ $document->created_at->format('Y-m-d H:i') }}</td>
                         </tr>

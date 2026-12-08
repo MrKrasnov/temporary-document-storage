@@ -50,8 +50,8 @@ class DocumentControllerTest extends TestCase
             '1 KB',
             '2026-12-08 14:00',
         ]);
-        $response->assertSee('<code>documents/newer.docx</code>', false);
-        $response->assertSee('<code>documents/older.pdf</code>', false);
+        $response->assertSee('<code class="text-body">documents/newer.docx</code>', false);
+        $response->assertSee('<code class="text-body">documents/older.pdf</code>', false);
         $response->assertDontSee('href="documents/', false);
         $response->assertDontSee('No files have been uploaded yet.');
     }
