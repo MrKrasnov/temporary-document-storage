@@ -6,7 +6,7 @@
     <div class="d-flex justify-content-between align-items-start gap-3 mb-4">
         <div>
             <h1 class="h3">Uploaded files</h1>
-            <p class="text-body-secondary mb-0">PDF and DOCX files are kept for 24 hours.</p>
+            <p class="text-body-secondary mb-0">PDF and DOCX files are kept for {{ $retentionLabel }}.</p>
         </div>
 
         <button type="button" class="btn btn-primary fs-4 lh-1 px-3" data-bs-toggle="modal" data-bs-target="#upload-document" aria-label="Upload a file">+</button>

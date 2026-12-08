@@ -16,4 +16,6 @@ return [
 
     'notification_queue' => env('DOCUMENT_NOTIFICATION_QUEUE', 'document-deleted'),
 
+    'retention_hours' => (int) env('DOCUMENT_RETENTION_HOURS', 24),
+
 ];

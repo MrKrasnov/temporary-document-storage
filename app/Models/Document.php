@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Number;
+use Illuminate\Support\Str;
 
 #[Fillable(['original_name', 'path', 'mime_type', 'size'])]
 class Document extends Model
@@ -16,8 +17,6 @@ class Document extends Model
      * Private disk that holds the file referenced by path.
      */
     public const STORAGE_DISK = 'local';
-
-    public const RETENTION_HOURS = 24;
 
     /** @use HasFactory<DocumentFactory> */
     use HasFactory;
@@ -37,9 +36,21 @@ class Document extends Model
         return Number::fileSize($this->size);
     }
 
+    public static function retentionHours(): int
+    {
+        return (int) config('documents.retention_hours');
+    }
+
+    public static function retentionLabel(): string
+    {
+        $hours = self::retentionHours();
+
+        return $hours.' '.Str::plural('hour', $hours);
+    }
+
     public function timeRemaining(): string
     {
-        $expiresAt = $this->created_at->copy()->addHours(self::RETENTION_HOURS);
+        $expiresAt = $this->created_at->copy()->addHours(self::retentionHours());
 
         if ($expiresAt->lessThanOrEqualTo(now())) {
             return 'Expired';

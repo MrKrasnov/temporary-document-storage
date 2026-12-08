@@ -22,6 +22,7 @@ class DocumentController extends Controller
 
         return view('documents.index', [
             'documents' => $documents,
+            'retentionLabel' => Document::retentionLabel(),
         ]);
     }
 

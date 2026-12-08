@@ -16,16 +16,47 @@ class DocumentControllerTest extends TestCase
 
     public function test_shows_a_message_when_no_files_have_been_uploaded(): void
     {
+        config(['documents.retention_hours' => 24]);
+
         $response = $this->get(route('documents.index'));
 
         $response->assertOk();
+        $response->assertSee('PDF and DOCX files are kept for 24 hours.');
         $response->assertSee('No files have been uploaded yet.');
         $response->assertDontSee('<table', false);
+    }
+
+    public function test_shows_the_configured_retention_period(): void
+    {
+        $this->travelTo('2026-12-08 15:30:00');
+        config(['documents.retention_hours' => 10]);
+
+        Document::factory()->create([
+            'original_name' => 'notes.pdf',
+            'path' => 'documents/notes.pdf',
+            'created_at' => '2026-12-08 14:00:00',
+        ]);
+
+        $response = $this->get(route('documents.index'));
+
+        $response->assertOk();
+        $response->assertSee('PDF and DOCX files are kept for 10 hours.');
+        $response->assertSeeInOrder([
+            'documents/notes.pdf',
+            '8 hours and 30 minutes',
+        ]);
+
+        config(['documents.retention_hours' => 1]);
+
+        $this->get(route('documents.index'))
+            ->assertOk()
+            ->assertSee('PDF and DOCX files are kept for 1 hour.');
     }
 
     public function test_lists_uploaded_files_newest_first(): void
     {
         $this->travelTo('2026-12-08 15:30:00');
+        config(['documents.retention_hours' => 24]);
 
         Document::factory()->create([
             'original_name' => 'older.pdf',
@@ -65,6 +96,7 @@ class DocumentControllerTest extends TestCase
     public function test_shows_expired_when_a_file_has_no_storage_time_left(): void
     {
         $this->travelTo('2026-12-08 15:30:00');
+        config(['documents.retention_hours' => 24]);
 
         Document::factory()->create([
             'original_name' => 'stale.pdf',
