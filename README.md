@@ -12,6 +12,6 @@ cp .env.example .env
 Application: http://localhost  
 RabbitMQ management: http://localhost:15672 (user `sail`, password `password`)
 
-`DOCUMENT_RETENTION_HOURS` sets how long each file is kept. The scheduler container deletes expired files every minute and publishes the deletion notice to RabbitMQ.
+`DOCUMENT_RETENTION_HOURS` sets how long each file is kept, in hours. `0.5` means 30 minutes. The scheduler container deletes expired files every minute and publishes the deletion notice to RabbitMQ. Restart that container after changing the value so the running process picks it up.
 
 Stop the stack: `./vendor/bin/sail down`

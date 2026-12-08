@@ -36,16 +36,17 @@ class Document extends Model
         return Number::fileSize($this->size);
     }
 
-    public static function retentionHours(): int
+    public static function retentionHours(): float
     {
-        return (int) config('documents.retention_hours');
+        return (float) config('documents.retention_hours');
     }
 
     public static function retentionLabel(): string
     {
         $hours = self::retentionHours();
+        $amount = rtrim(rtrim(number_format($hours, 2, '.', ''), '0'), '.');
 
-        return $hours.' '.Str::plural('hour', $hours);
+        return $amount.' '.Str::plural('hour', $hours == 1.0 ? 1 : 2);
     }
 
     public function timeRemaining(): string

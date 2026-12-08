@@ -51,6 +51,12 @@ class DocumentControllerTest extends TestCase
         $this->get(route('documents.index'))
             ->assertOk()
             ->assertSee('PDF and DOCX files are kept for 1 hour.');
+
+        config(['documents.retention_hours' => 0.5]);
+
+        $this->get(route('documents.index'))
+            ->assertOk()
+            ->assertSee('PDF and DOCX files are kept for 0.5 hours.');
     }
 
     public function test_lists_uploaded_files_newest_first(): void
